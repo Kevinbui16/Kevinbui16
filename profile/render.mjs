@@ -454,19 +454,18 @@ const shortDate = (iso) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}
 
 // A pixel dragon that works through the calendar: it sweeps each row that has
 // contributions and eats every filled square, whose crumbs drop to the floor
-// under the grid and pile up. At the end of a row it curls into a loop and
-// drops to the next row. Eaten squares and crumbs reset after the whole pass.
+// under the grid and pile up. At the end of a row it swings round in a soft U
+// onto the next row. Eaten squares and crumbs reset after the whole pass.
 function dragon(c, { x0, y0, pitch, cell, filled, floorY }) {
   if (!filled.length) return { svg: '', eat: () => null };
-  const SPEED = 150, PAD = 330, MOUTH = 22, HOLD = 3.2, R = 10;
+  const SPEED = 150, PAD = 330, MOUTH = 22, HOLD = 3.2, BULGE = 26;
   const cx = (col) => x0 + col * pitch + cell / 2;
   const rowY = (r) => y0 + r * pitch + cell / 2;
   const rows = [...new Set(filled.map((f) => f.row))].sort((a, b) => a - b);
-  const loopL = cx(Math.min(...filled.map((f) => f.col))) - 6 - R;
-  const loopR = cx(Math.max(...filled.map((f) => f.col))) + 6 + R;
-  const rad = (deg) => (deg * Math.PI) / 180;
+  const loopL = cx(Math.min(...filled.map((f) => f.col))) - 8;
+  const loopR = cx(Math.max(...filled.map((f) => f.col))) + 8;
 
-  // Path: in from the left, along each row, a curl at the end of the row, then
+  // Path: in from the left, along each row, a soft U at the end of the row, then
   // back along the next one. `f` is how the head is turned at that point.
   const pts = [{ x: loopL - PAD, y: rowY(rows[0]), f: 'rotate(0deg) scaleX(1)' }];
   let ltr = true;
@@ -477,17 +476,22 @@ function dragon(c, { x0, y0, pitch, cell, filled, floorY }) {
     const ex = ltr ? loopR + (last ? PAD : 0) : loopL - (last ? PAD : 0);
     pts.push({ x: ex, y, f: rowF });
     if (!last) {
-      const turn = (deg) => `rotate(${dir * deg}deg) scaleX(${dir})`;
-      // One full circle…
-      for (let k = 1; k <= 10; k++) {
-        const a = rad(-90 + 36 * k);
-        pts.push({ x: n2(ex + dir * R * Math.cos(a)), y: n2(y + R + R * Math.sin(a)), f: turn(36 * k) });
+      // A soft U: one smooth curve out past the end of the row and back in
+      // along the next one, sampled into short straight pieces.
+      const g = rowY(rows[i + 1]) - y, N = 12;
+      const local = [[0, 0]];
+      for (let k = 1; k <= N; k++) {
+        const t = k / N, u = 1 - t;
+        local.push([3 * u * u * t * BULGE + 3 * u * t * t * BULGE, 3 * u * t * t * g + t * t * t * g]);
       }
-      // …then a half turn down into the next row, facing the other way.
-      const h = (rowY(rows[i + 1]) - y) / 2;
-      for (let k = 1; k <= 4; k++) {
-        const a = rad(-90 + 45 * k);
-        pts.push({ x: n2(ex + dir * h * Math.cos(a)), y: n2(y + h + h * Math.sin(a)), f: turn(360 + 45 * k), snap: k === 4 ? `rotate(0deg) scaleX(${-dir})` : null });
+      for (let k = 1; k <= N; k++) {
+        const p0 = local[k - 1], p1 = local[Math.min(N, k + 1)];
+        const deg = k === N ? 180 : (Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180) / Math.PI;
+        pts.push({
+          x: n2(ex + dir * local[k][0]), y: n2(y + local[k][1]),
+          f: `rotate(${n2(dir * deg)}deg) scaleX(${dir})`,
+          snap: k === N ? `rotate(0deg) scaleX(${-dir})` : null,
+        });
       }
     }
     ltr = !ltr;
@@ -509,7 +513,7 @@ function dragon(c, { x0, y0, pitch, cell, filled, floorY }) {
   const pc = (time) => +((Math.min(T, Math.max(0, time)) / T) * 100).toFixed(3);
 
   // Each body part sits a fixed distance behind the head on the same path, so
-  // the body bends round the curl exactly where the head went.
+  // the body bends round the turn exactly where the head went.
   const follow = (name, offset) => {
     const times = new Set([0, travel, T]);
     for (const d of D) if (d + offset < total) times.add((d + offset) / SPEED);
