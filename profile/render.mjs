@@ -452,63 +452,133 @@ function streaks() {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDate = (iso) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;
 
-// A pixel dragon that snakes through the calendar row by row and eats the
-// squares; each eaten square grows back a little later. Returns SVG + CSS.
-function dragon(c, { x0, y0, pitch, cols, cell }) {
-  const T = 56; // seconds for one full pass
-  const pad = 170; // run-off outside the grid, hidden by the clip
-  const xL = x0 - pad, xR = x0 + cols * pitch + pad, H = xR - xL;
+// A pixel dragon that works through the calendar: it sweeps each row that has
+// contributions, eats every filled square (crumbs fall), naps at the end of the
+// row, then carries on. Eaten squares stay gone until the whole pass is over.
+function dragon(c, { x0, y0, pitch, cell, filled }) {
+  if (!filled.length) return { svg: '', eat: () => null };
+  const SPEED = 150, NAP = 2.8, PAD = 330, MOUTH = 22, HOLD = 3.2;
+  const cx = (col) => x0 + col * pitch + cell / 2;
   const rowY = (r) => y0 + r * pitch + cell / 2;
-  const total = 7 * H + 6 * pitch;
-  const pct = (d) => n2((d / total) * 100);
+  const rows = [...new Set(filled.map((f) => f.row))].sort((a, b) => a - b);
+  const turnL = cx(Math.min(...filled.map((f) => f.col))) - 10;
+  const turnR = cx(Math.max(...filled.map((f) => f.col))) + 10;
 
-  // Waypoints: left to right on even rows, right to left on odd ones.
-  let d = 0;
-  const move = [], face = [];
-  for (let r = 0; r < 7; r++) {
-    const ltr = r % 2 === 0;
-    move.push(`${pct(d)}%{transform:translate(${ltr ? xL : xR}px,${rowY(r)}px)}`);
-    face.push(`${pct(d)}%{transform:scaleX(${ltr ? 1 : -1})}`);
-    d += H;
-    move.push(`${pct(d)}%{transform:translate(${ltr ? xR : xL}px,${rowY(r)}px)}`);
-    d += pitch;
+  // Path: in from the left, back and forth down the rows, out at the far side.
+  const pts = [{ x: turnL - PAD, y: rowY(rows[0]) }];
+  let ltr = true;
+  rows.forEach((r, i) => {
+    const last = i === rows.length - 1;
+    const x = ltr ? turnR + (last ? PAD : 0) : turnL - (last ? PAD : 0);
+    pts.push({ x, y: rowY(r), nap: !last });
+    if (!last) pts.push({ x, y: rowY(rows[i + 1]), turn: ltr ? -1 : 1 });
+    ltr = !ltr;
+  });
+  const D = [0];
+  for (let i = 1; i < pts.length; i++) D.push(D[i - 1] + Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y));
+  const total = D[D.length - 1];
+
+  // Head schedule: [time, distance] pairs, flat during naps.
+  const sched = [[0, 0]], naps = [], turns = [];
+  let t = 0;
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].turn) turns.push([t, pts[i].turn]);
+    t += (D[i] - D[i - 1]) / SPEED;
+    sched.push([t, D[i]]);
+    if (pts[i].nap) { naps.push([t, t + NAP]); t += NAP; sched.push([t, D[i]]); }
   }
+  const travel = t, T = n2(travel + HOLD);
+  const sAt = (time) => {
+    if (time >= travel) return total;
+    for (let j = 1; j < sched.length; j++) {
+      const [t0, s0] = sched[j - 1], [t1, s1] = sched[j];
+      if (time <= t1) return t1 === t0 ? s1 : s0 + ((s1 - s0) * (time - t0)) / (t1 - t0);
+    }
+    return total;
+  };
+  const tAt = (dist) => {
+    if (dist <= 0) return 0;
+    for (let j = 1; j < sched.length; j++) {
+      const [t0, s0] = sched[j - 1], [t1, s1] = sched[j];
+      if (s1 > s0 && dist <= s1) return t0 + ((t1 - t0) * (dist - s0)) / (s1 - s0);
+    }
+    return travel;
+  };
+  const posAt = (dist) => {
+    if (dist <= 0) return { x: pts[0].x + dist, y: pts[0].y };
+    for (let i = 1; i < pts.length; i++) {
+      if (dist <= D[i]) {
+        const f = (dist - D[i - 1]) / (D[i] - D[i - 1] || 1);
+        return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f };
+      }
+    }
+    return pts[pts.length - 1];
+  };
+  const pc = (time) => +((Math.min(T, Math.max(0, time)) / T) * 100).toFixed(3);
+
+  // Each body part sits a fixed distance behind the head on the same path, so
+  // the body keeps its shape through turns and naps.
+  const follow = (name, offset) => {
+    const times = new Set([0, travel, T]);
+    for (const [time] of sched) times.add(time);
+    for (const d of D) if (d + offset < total) times.add(tAt(d + offset));
+    const frames = [...times].sort((a, b) => a - b).map((time) => {
+      const p = posAt(sAt(time) - offset);
+      return `${pc(time)}%{transform:translate(${n2(p.x)}px,${n2(p.y)}px)}`;
+    });
+    c.css.push(`@keyframes ${name}{${[...new Set(frames)].join('')}}.${name}{animation:${name} ${T}s linear infinite}`);
+  };
+
+  const zz = naps.map(([a, b]) => `${pc(a + 0.2)}%{opacity:0}${pc(a + 0.7)}%,${pc(b - 0.4)}%{opacity:1}${pc(b)}%{opacity:0}`).join('');
   c.css.push(
-    `@keyframes dmove{${move.join('')}}@keyframes dface{${face.join('')}100%{transform:scaleX(1)}}` +
-    `@keyframes dwig{from{transform:translateY(-2.2px)}to{transform:translateY(2.2px)}}` +
-    `@keyframes djaw{0%,49%{transform:translateY(0)}50%,100%{transform:translateY(2.5px)}}` +
-    `@keyframes eat{0%{opacity:1}0.25%,24%{opacity:0}31%,100%{opacity:1}}` +
-    `.dm{animation:dmove ${T}s linear infinite backwards}.df{animation:dface ${T}s steps(1,end) infinite}` +
-    `.dw{animation:dwig .62s ease-in-out infinite alternate}.dj{animation:djaw .34s linear infinite}` +
-    `.eat{animation:eat ${T}s linear infinite}`,
+    `@keyframes dface{0%{transform:scaleX(1)}${turns.map(([time, dir]) => `${pc(time)}%{transform:scaleX(${dir})}`).join('')}100%{transform:scaleX(1)}}` +
+    `.df{animation:dface ${T}s steps(1,end) infinite}` +
+    `@keyframes dzz{0%{opacity:0}${zz}100%{opacity:0}}.dz{opacity:0;animation:dzz ${T}s linear infinite}` +
+    `@keyframes dbob{from{transform:translateY(0)}to{transform:translateY(-5px)}}.db{animation:dbob 1.1s ease-in-out infinite alternate}` +
+    `@keyframes dwig{from{transform:translateY(-2.2px)}to{transform:translateY(2.2px)}}.dw{animation:dwig .62s ease-in-out infinite alternate}` +
+    `@keyframes djaw{0%,49%{transform:translateY(0)}50%,100%{transform:translateY(2.5px)}}.dj{animation:djaw .34s linear infinite}` +
+    `@keyframes ca{0%{opacity:1;transform:translate(0,0)}1.7%,100%{opacity:0;transform:translate(-6px,26px)}}` +
+    `@keyframes cb{0%{opacity:1;transform:translate(0,0)}2%,100%{opacity:0;transform:translate(7px,32px)}}` +
+    `.ca,.cb{opacity:0;animation:ca ${T}s ease-in infinite}.cb{animation-name:cb}`,
   );
 
-  const speed = total / T;
-  // When the dragon's mouth reaches a square, in seconds from the start of a pass.
-  const eatAt = (col, row) => {
-    const xc = x0 + col * pitch + cell / 2;
-    const along = row % 2 === 0 ? xc - xL : xR - xc;
-    return n2(Math.max(0, (row * (H + pitch) + along - 18) / speed));
+  // Squares vanish when the mouth reaches them and all come back together at the end.
+  const eatNames = new Map();
+  const eat = (col, row) => {
+    const xc = cx(col), y = rowY(row);
+    let i = pts.findIndex((p, k) => k && p.y === y && pts[k - 1].y === y && xc >= Math.min(p.x, pts[k - 1].x) && xc <= Math.max(p.x, pts[k - 1].x));
+    if (i < 0) return null;
+    const time = tAt(D[i - 1] + Math.abs(xc - pts[i - 1].x) - MOUTH);
+    const p = +pc(time).toFixed(2);
+    if (!eatNames.has(p)) {
+      const name = `e${eatNames.size}`;
+      eatNames.set(p, name);
+      c.css.push(`@keyframes ${name}{0%,${p}%{opacity:1}${n2(p + 0.15)}%,${pc(T - 1.5)}%{opacity:0}${pc(T - 0.5)}%,100%{opacity:1}}.${name}{animation:${name} ${T}s linear infinite}`);
+    }
+    return { cls: eatNames.get(p), at: n2(time) };
   };
 
   const bg = c.t.bg;
   const sizes = [15, 15, 15, 14, 14, 13, 12, 11, 9, 7, 5];
-  const out = [`<clipPath id="cal"><rect x="${x0 - 3}" y="${y0 - 22}" width="${cols * pitch + 2}" height="${7 * pitch + 32}"/></clipPath><g clip-path="url(#cal)">`];
+  const out = [`<clipPath id="cal"><rect x="10" y="${y0 - 48}" width="904" height="${7 * pitch + 70}"/></clipPath><g clip-path="url(#cal)">`];
   // Tail first so the head is painted on top.
   for (let k = sizes.length - 1; k >= 0; k--) {
-    const sz = sizes[k], lag = n2(((k + 1) * 16.5 + 6) / speed);
+    const sz = sizes[k];
+    follow(`k${k}`, (k + 1) * 16.5 + 6);
     const legs = k === 1 || k === 6 ? `<rect x="-5" y="${n2(sz / 2 - 1)}" width="3.5" height="5" class="f2"/><rect x="2" y="${n2(sz / 2 - 1)}" width="3.5" height="5" class="f2"/>` : '';
     const tip = k === sizes.length - 1 ? `<path d="M0 -6 5 0 0 6 -5 0Z" class="f4"/>` : '';
     out.push(
-      `<g class="dm" style="animation-delay:${lag}s"><g class="dw" style="animation-delay:-${n2(k * 0.13)}s"><g transform="scale(1.35)">${legs}` +
+      `<g class="k${k}"><g class="dw" style="animation-delay:-${n2(k * 0.13)}s"><g transform="scale(1.35)">${legs}` +
       (tip || `<rect x="${n2(-sz / 2)}" y="${n2(-sz / 2)}" width="${sz}" height="${sz}" rx="2.5" class="${k % 2 ? 'f3' : 'f4'}" stroke="${bg}" stroke-width="1.2"/>` +
         `<rect x="-2" y="${n2(-sz / 2 - 3)}" width="4" height="4" rx="1" class="f2"/>`) +
       `</g></g></g>`,
     );
   }
   // Head, drawn facing right; the .df wrapper mirrors it on right-to-left rows.
+  follow('kh', 0);
+  for (const ch of 'zZ') c.chars.m.add(ch);
   out.push(
-    `<g class="dm"><g class="df"><g transform="scale(1.35)">` +
+    `<g class="kh"><g class="df"><g transform="scale(1.35)">` +
     `<path d="M-5 -8-13 -17-9 -17-1 -9Z" class="tx"/><path d="M-9 -6-17 -11-14 -12-6 -7Z" class="tx"/>` +
     `<rect x="-11" y="-3" width="4" height="4" rx="1" class="f2"/><rect x="-11" y="3" width="4" height="4" rx="1" class="f2"/>` +
     `<rect x="-9" y="-9" width="17" height="17" rx="3.5" class="f4" stroke="${bg}" stroke-width="1.2"/>` +
@@ -517,9 +587,12 @@ function dragon(c, { x0, y0, pitch, cols, cell }) {
     `<rect x="-1" y="-5.5" width="4" height="4" rx="1" fill="${bg}"/><rect x="12" y="-3.5" width="2" height="2" fill="${bg}"/>` +
     `<path d="M15 -2q7 -7 11 -1" fill="none" stroke="${c.t.ramp[3]}" stroke-width="1.4" stroke-linecap="round"/>` +
     `<path d="M14 1q8 0 10 6" fill="none" stroke="${c.t.ramp[3]}" stroke-width="1.4" stroke-linecap="round"/>` +
-    `</g></g></g></g>`,
+    `</g></g>` +
+    // Nap marker: floats above the head only while the dragon is resting.
+    `<g class="dz"><g class="db"><text x="-6" y="-19" font-size="10" class="m ac">z</text><text x="3" y="-26" font-size="13" class="m ac">z</text><text x="13" y="-34" font-size="16" class="m hi">Z</text></g></g>` +
+    `</g></g>`,
   );
-  return { svg: out.join(''), eatAt };
+  return { svg: out.join(''), eat };
 }
 
 async function streak(theme) {
@@ -530,9 +603,13 @@ async function streak(theme) {
   c.title('A year of contributions', data.sample ? 'Sample data' : '');
 
   const pitch = 16, x0 = 40, y0 = 126, cell = 12;
-  const dr = dragon(c, { x0, y0, pitch, cols: weeks.length, cell });
+  const dayRow = (d) => new Date(d.date + 'T00:00:00Z').getUTCDay();
+  const filled = [];
+  weeks.forEach((week, w) => week.forEach((d) => { if (d.level > 0) filled.push({ col: w, row: dayRow(d) }); }));
+  const dr = dragon(c, { x0, y0, pitch, cell, filled });
+
   let lastMonth = -1, lastLabelX = -100;
-  const outlines = [];
+  const outlines = [], crumbs = [];
   weeks.forEach((week, w) => {
     const month = +week[0].date.slice(5, 7) - 1;
     const x = x0 + w * pitch;
@@ -542,11 +619,16 @@ async function streak(theme) {
     }
     lastMonth = month;
     for (const d of week) {
-      const row = new Date(d.date + 'T00:00:00Z').getUTCDay();
+      const row = dayRow(d);
       const y = y0 + row * pitch;
       c.rect(x, y, cell, cell, { rx: 1.5, cls: 'f0' });
       if (d.level > 0) {
-        c.add(`<rect x="${n2(x)}" y="${n2(y)}" width="${cell}" height="${cell}" rx="1.5" class="f${d.level} eat" style="animation-delay:${dr.eatAt(w, row)}s"/>`);
+        const bite = dr.eat(w, row);
+        c.rect(x, y, cell, cell, { rx: 1.5, cls: `f${d.level}${bite ? ` ${bite.cls}` : ''}` });
+        if (bite) {
+          crumbs.push(`<rect x="${n2(x + 2)}" y="${n2(y + 5)}" width="3.5" height="3.5" rx="0.8" class="f${d.level} ca" style="animation-delay:${bite.at}s"/>`);
+          crumbs.push(`<rect x="${n2(x + 7)}" y="${n2(y + 3)}" width="3" height="3" rx="0.8" class="f${Math.min(4, d.level + 1)} cb" style="animation-delay:${n2(bite.at + 0.08)}s"/>`);
+        }
       }
       if (best.len && d.date >= best.start && d.date <= best.end) {
         outlines.push(`<rect x="${n2(x - 2)}" y="${n2(y - 2)}" width="16" height="16" rx="2.5" fill="none" stroke="${c.t.text}" stroke-width="1"/>`);
@@ -554,6 +636,7 @@ async function streak(theme) {
     }
   });
   c.add(outlines.join(''));
+  c.add(crumbs.join(''));
   c.add(dr.svg);
   const ly = y0 + 7 * pitch + 26;
   c.text(x0, ly, 'less', { size: 11.5, cls: 'mu', ls: 0.5 });
