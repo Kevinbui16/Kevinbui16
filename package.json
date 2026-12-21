@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "fontkit": "3.1.1",
-    "sharp": "0.35.6",
     "simple-icons": "12.4.0",
     "subset-font": "2.10.0"
   }

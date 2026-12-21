@@ -7,7 +7,6 @@ import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import sharp from 'sharp';
 import * as fontkit from 'fontkit';
 import * as simpleIcons from 'simple-icons';
 import subsetFont from 'subset-font';
@@ -245,75 +244,36 @@ function pixelWord(word) {
   return rows;
 }
 
-// ----------------------------------------------------------------- avatar --
-// 40x40 brightness levels (0 dark … 4 bright) from profile/avatar.jpg.
-async function avatarLevels() {
-  // profile/emblem.png (artwork, light on black) wins over a photo if both exist.
-  const emblem = path.join(DIR, 'emblem.png');
-  const file = [emblem, ...['avatar.jpg', 'avatar.jpeg', 'avatar.png'].map((f) => path.join(DIR, f))].find(existsSync);
-  const N = 40;
-  if (!file) {
-    // No photo yet: a simple head-and-shoulders silhouette.
-    const flat = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => {
-      const head = Math.hypot(x - 19.5, y - 14) < 8.2;
-      const body = Math.hypot((x - 19.5) / 1.25, y - 41) < 14.5;
-      const d = Math.hypot(x - 19.5, y - 19.5);
-      return head || body ? ((x + y) % 3 === 0 ? 3 : 4) : d < 19.5 ? ((x * 7 + y * 3) % 5 === 0 ? 2 : 1) : 0;
-    }));
-    flat.placeholder = true;
-    return flat;
-  }
-  const raw = await sharp(file).rotate().resize(N, N, { fit: 'cover', position: 'attention' })
-    .greyscale().normalise().raw().toBuffer();
-  const levels = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) =>
-    Math.min(4, Math.floor((raw[y * N + x] / 256) ** 0.9 * 5))));
-  // Artwork keeps its shades in light mode (the figure goes deep bronze on ivory);
-  // only photos are inverted.
-  levels.placeholder = file === emblem;
-  return levels;
-}
-
 // ------------------------------------------------------------------ cards --
-async function header(theme, levels) {
+async function header(theme) {
   const roleLine = config.company ? `${config.role}, ${config.company}` : config.role;
-  const c = new Card(1280, 440, theme, `${config.shortName}: ${roleLine}, ${config.location}`);
+  const c = new Card(1280, 348, theme, `${config.shortName}: ${roleLine}, ${config.location}`);
   const st = c.stagger('q', 40, { dur: 14, to: 34 });
-  const isLight = theme === 'light';
 
-  // Photo as a 40x40 mosaic; dark pixels take the deep shade in light mode and
-  // the faint shade in dark mode, so the picture reads the same in both.
-  const N = 40, pitch = 8.6, x0 = 48, y0 = 48;
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const lv = isLight && !levels.placeholder ? 4 - levels[y][x] : levels[y][x];
-      c.rect(x0 + x * pitch, y0 + y * pitch, 6.8, 6.8, { rx: 1, cls: `f${lv} ${st((x + y) / (2 * N - 2))}` });
-    }
-  }
-
-  // Name in a 5x7 pixel font, set like inlaid studs.
+  // The name runs the full width in a 5x7 pixel font, set like inlaid studs.
+  // Lit studs are full squares; the unlit ones shrink to faint dots so the letters read cleanly.
   const rows = pixelWord(config.shortName);
   const cols = rows[0].length;
-  const left = 460, room = 772;
-  const p = Math.min(17, Math.floor(room / cols));
-  const top = 84;
+  const left = 42, room = 1196;
+  const p = Math.min(26, Math.floor(room / cols));
+  const top = 50;
   for (let y = 0; y < 7; y++) {
     for (let x = 0; x < cols; x++) {
-      // Lit studs are full squares; the unlit ones shrink to faint dots so the letters read cleanly.
-      if (rows[y][x]) c.rect(left + x * p, top + y * p, p - 3, p - 3, { rx: 1.5, cls: `f3 ${st(0.25 + (0.75 * x) / cols)}` });
-      else c.rect(left + x * p + (p - 3) / 2 - 1.5, top + y * p + (p - 3) / 2 - 1.5, 3, 3, { rx: 0.5, cls: `f1 ${st((0.3 * x) / cols)}` });
+      const sz = p - 4.5;
+      if (rows[y][x]) c.rect(left + x * p, top + y * p, sz, sz, { rx: 2, cls: `${y < 2 ? 'f4' : 'f3'} ${st(0.2 + (0.8 * x) / cols)}` });
+      else c.rect(left + x * p + sz / 2 - 2, top + y * p + sz / 2 - 2, 4, 4, { rx: 0.8, cls: `f1 ${st((0.3 * x) / cols)}` });
     }
   }
 
-  const ty = top + 7 * p + 66;
-  const late = c.stagger('t', 3, { dur: 14, from: 36, to: 44 });
+  const ty = top + 7 * p + 62;
+  const late = c.stagger('t', 2, { dur: 14, from: 36, to: 42 });
   c.add(`<g class="${late(0)}">`);
-  c.text(left - 2, ty, fit(roleLine, room, 40, 's7'), { font: 's7', size: 40 });
-  c.add(`</g><g class="${late(0.5)}">`);
-  c.add(`<path d="M${left} ${ty + 24.5}h64" stroke="${c.t.ramp[3]}" stroke-width="1.5"/>`);
+  c.text(left - 2, ty, fit(roleLine, 760, 40, 's7'), { font: 's7', size: 40 });
+  c.add(`<path d="M${left} ${ty + 22.5}h64" stroke="${c.t.ramp[3]}" stroke-width="1.5"/>`);
   c.add(`</g><g class="${late(1)}">`);
   const extra = data.sample || data.followers == null ? '' : `   ${fmt(data.followers)} followers`;
-  c.text(left, ty + 58, config.location, { size: 15, cls: 'mu', ls: 1.5 });
-  c.text(left, ty + 84, `github.com/${config.username}${extra}`, { size: 15, cls: 'mu', ls: 1.5 });
+  c.text(1238, ty - 22, config.location, { size: 15, cls: 'mu', ls: 1.5, anchor: 'end' });
+  c.text(1238, ty + 4, `github.com/${config.username}${extra}`, { size: 15, cls: 'mu', ls: 1.5, anchor: 'end' });
   c.add('</g>');
   return c.svg();
 }
@@ -750,8 +710,7 @@ async function save(name, make) {
   }
 }
 
-const levels = await avatarLevels();
-await save('header', (t) => header(t, levels));
+await save('header', header);
 await save('about', about);
 await save('stack', stack);
 await save('stats', stats);
