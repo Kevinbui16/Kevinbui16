@@ -453,57 +453,49 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const shortDate = (iso) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;
 
 // A pixel dragon that works through the calendar: it sweeps each row that has
-// contributions, eats every filled square (crumbs fall), naps at the end of the
-// row, then carries on. Eaten squares stay gone until the whole pass is over.
-function dragon(c, { x0, y0, pitch, cell, filled }) {
+// contributions and eats every filled square, whose crumbs drop to the floor
+// under the grid and pile up. At the end of a row it curls into a loop and
+// drops to the next row. Eaten squares and crumbs reset after the whole pass.
+function dragon(c, { x0, y0, pitch, cell, filled, floorY }) {
   if (!filled.length) return { svg: '', eat: () => null };
-  const SPEED = 150, NAP = 2.8, PAD = 330, MOUTH = 22, HOLD = 3.2;
+  const SPEED = 150, PAD = 330, MOUTH = 22, HOLD = 3.2, R = 10;
   const cx = (col) => x0 + col * pitch + cell / 2;
   const rowY = (r) => y0 + r * pitch + cell / 2;
   const rows = [...new Set(filled.map((f) => f.row))].sort((a, b) => a - b);
-  const turnL = cx(Math.min(...filled.map((f) => f.col))) - 10;
-  const turnR = cx(Math.max(...filled.map((f) => f.col))) + 10;
+  const loopL = cx(Math.min(...filled.map((f) => f.col))) - 6 - R;
+  const loopR = cx(Math.max(...filled.map((f) => f.col))) + 6 + R;
+  const rad = (deg) => (deg * Math.PI) / 180;
 
-  // Path: in from the left, back and forth down the rows, out at the far side.
-  const pts = [{ x: turnL - PAD, y: rowY(rows[0]) }];
+  // Path: in from the left, along each row, a curl at the end of the row, then
+  // back along the next one. `f` is how the head is turned at that point.
+  const pts = [{ x: loopL - PAD, y: rowY(rows[0]), f: 'rotate(0deg) scaleX(1)' }];
   let ltr = true;
   rows.forEach((r, i) => {
     const last = i === rows.length - 1;
-    const x = ltr ? turnR + (last ? PAD : 0) : turnL - (last ? PAD : 0);
-    pts.push({ x, y: rowY(r), nap: !last });
-    if (!last) pts.push({ x, y: rowY(rows[i + 1]), turn: ltr ? -1 : 1 });
+    const y = rowY(r), dir = ltr ? 1 : -1;
+    const rowF = `rotate(0deg) scaleX(${dir})`;
+    const ex = ltr ? loopR + (last ? PAD : 0) : loopL - (last ? PAD : 0);
+    pts.push({ x: ex, y, f: rowF });
+    if (!last) {
+      const turn = (deg) => `rotate(${dir * deg}deg) scaleX(${dir})`;
+      // One full circle…
+      for (let k = 1; k <= 10; k++) {
+        const a = rad(-90 + 36 * k);
+        pts.push({ x: n2(ex + dir * R * Math.cos(a)), y: n2(y + R + R * Math.sin(a)), f: turn(36 * k) });
+      }
+      // …then a half turn down into the next row, facing the other way.
+      const h = (rowY(rows[i + 1]) - y) / 2;
+      for (let k = 1; k <= 4; k++) {
+        const a = rad(-90 + 45 * k);
+        pts.push({ x: n2(ex + dir * h * Math.cos(a)), y: n2(y + h + h * Math.sin(a)), f: turn(360 + 45 * k), snap: k === 4 ? `rotate(0deg) scaleX(${-dir})` : null });
+      }
+    }
     ltr = !ltr;
   });
   const D = [0];
-  for (let i = 1; i < pts.length; i++) D.push(D[i - 1] + Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y));
+  for (let i = 1; i < pts.length; i++) D.push(D[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const total = D[D.length - 1];
-
-  // Head schedule: [time, distance] pairs, flat during naps.
-  const sched = [[0, 0]], naps = [], turns = [];
-  let t = 0;
-  for (let i = 1; i < pts.length; i++) {
-    if (pts[i].turn) turns.push([t, pts[i].turn]);
-    t += (D[i] - D[i - 1]) / SPEED;
-    sched.push([t, D[i]]);
-    if (pts[i].nap) { naps.push([t, t + NAP]); t += NAP; sched.push([t, D[i]]); }
-  }
-  const travel = t, T = n2(travel + HOLD);
-  const sAt = (time) => {
-    if (time >= travel) return total;
-    for (let j = 1; j < sched.length; j++) {
-      const [t0, s0] = sched[j - 1], [t1, s1] = sched[j];
-      if (time <= t1) return t1 === t0 ? s1 : s0 + ((s1 - s0) * (time - t0)) / (t1 - t0);
-    }
-    return total;
-  };
-  const tAt = (dist) => {
-    if (dist <= 0) return 0;
-    for (let j = 1; j < sched.length; j++) {
-      const [t0, s0] = sched[j - 1], [t1, s1] = sched[j];
-      if (s1 > s0 && dist <= s1) return t0 + ((t1 - t0) * (dist - s0)) / (s1 - s0);
-    }
-    return travel;
-  };
+  const travel = total / SPEED, T = n2(travel + HOLD);
   const posAt = (dist) => {
     if (dist <= 0) return { x: pts[0].x + dist, y: pts[0].y };
     for (let i = 1; i < pts.length; i++) {
@@ -517,50 +509,59 @@ function dragon(c, { x0, y0, pitch, cell, filled }) {
   const pc = (time) => +((Math.min(T, Math.max(0, time)) / T) * 100).toFixed(3);
 
   // Each body part sits a fixed distance behind the head on the same path, so
-  // the body keeps its shape through turns and naps.
+  // the body bends round the curl exactly where the head went.
   const follow = (name, offset) => {
     const times = new Set([0, travel, T]);
-    for (const [time] of sched) times.add(time);
-    for (const d of D) if (d + offset < total) times.add(tAt(d + offset));
+    for (const d of D) if (d + offset < total) times.add((d + offset) / SPEED);
     const frames = [...times].sort((a, b) => a - b).map((time) => {
-      const p = posAt(sAt(time) - offset);
-      return `${pc(time)}%{transform:translate(${n2(p.x)}px,${n2(p.y)}px)}`;
+      const p = posAt(Math.min(total, time * SPEED) - offset);
+      return `${pc(time)}%{transform:translate(${+p.x.toFixed(1)}px,${+p.y.toFixed(1)}px)}`;
     });
     c.css.push(`@keyframes ${name}{${[...new Set(frames)].join('')}}.${name}{animation:${name} ${T}s linear infinite}`);
   };
 
-  const zz = naps.map(([a, b]) => `${pc(a + 0.2)}%{opacity:0}${pc(a + 0.7)}%,${pc(b - 0.4)}%{opacity:1}${pc(b)}%{opacity:0}`).join('');
+  const face = pts.map((p, i) => {
+    const at = pc(D[i] / SPEED);
+    return `${at}%{transform:${p.f}}` + (p.snap ? `${+(at + 0.002).toFixed(3)}%{transform:${p.snap}}` : '');
+  });
   c.css.push(
-    `@keyframes dface{0%{transform:scaleX(1)}${turns.map(([time, dir]) => `${pc(time)}%{transform:scaleX(${dir})}`).join('')}100%{transform:scaleX(1)}}` +
-    `.df{animation:dface ${T}s steps(1,end) infinite}` +
-    `@keyframes dzz{0%{opacity:0}${zz}100%{opacity:0}}.dz{opacity:0;animation:dzz ${T}s linear infinite}` +
-    `@keyframes dbob{from{transform:translateY(0)}to{transform:translateY(-5px)}}.db{animation:dbob 1.1s ease-in-out infinite alternate}` +
+    `@keyframes dface{${face.join('')}100%{transform:${pts[pts.length - 1].f}}}.df{animation:dface ${T}s linear infinite}` +
     `@keyframes dwig{from{transform:translateY(-2.2px)}to{transform:translateY(2.2px)}}.dw{animation:dwig .62s ease-in-out infinite alternate}` +
-    `@keyframes djaw{0%,49%{transform:translateY(0)}50%,100%{transform:translateY(2.5px)}}.dj{animation:djaw .34s linear infinite}` +
-    `@keyframes ca{0%{opacity:1;transform:translate(0,0)}1.7%,100%{opacity:0;transform:translate(-6px,26px)}}` +
-    `@keyframes cb{0%{opacity:1;transform:translate(0,0)}2%,100%{opacity:0;transform:translate(7px,32px)}}` +
-    `.ca,.cb{opacity:0;animation:ca ${T}s ease-in infinite}.cb{animation-name:cb}`,
+    `@keyframes djaw{0%,49%{transform:translateY(0)}50%,100%{transform:translateY(2.5px)}}.dj{animation:djaw .34s linear infinite}`,
   );
+  // Crumbs: one fall per row (distance to the floor differs), two drift directions.
+  for (const r of rows) {
+    const drop = n2(floorY - (y0 + r * pitch + 5));
+    c.css.push(
+      `@keyframes fa${r}{0%{transform:translate(0,0)}1.9%,100%{transform:translate(-4px,${drop}px)}}` +
+      `@keyframes fb${r}{0%{transform:translate(0,0)}2.2%,100%{transform:translate(5px,${n2(drop + 3)}px)}}` +
+      `.fa${r}{animation:fa${r} ${T}s ease-in infinite}.fb${r}{animation:fb${r} ${T}s ease-in infinite}`,
+    );
+  }
 
-  // Squares vanish when the mouth reaches them and all come back together at the end.
-  const eatNames = new Map();
+  // Squares vanish when the mouth reaches them; `gate` shows that square's
+  // crumbs from the same moment. Everything resets together at the end.
+  const names = new Map();
   const eat = (col, row) => {
     const xc = cx(col), y = rowY(row);
-    let i = pts.findIndex((p, k) => k && p.y === y && pts[k - 1].y === y && xc >= Math.min(p.x, pts[k - 1].x) && xc <= Math.max(p.x, pts[k - 1].x));
+    const i = pts.findIndex((p, k) => k && p.y === y && pts[k - 1].y === y && xc >= Math.min(p.x, pts[k - 1].x) && xc <= Math.max(p.x, pts[k - 1].x));
     if (i < 0) return null;
-    const time = tAt(D[i - 1] + Math.abs(xc - pts[i - 1].x) - MOUTH);
+    const time = Math.max(0, (D[i - 1] + Math.abs(xc - pts[i - 1].x) - MOUTH) / SPEED);
     const p = +pc(time).toFixed(2);
-    if (!eatNames.has(p)) {
-      const name = `e${eatNames.size}`;
-      eatNames.set(p, name);
-      c.css.push(`@keyframes ${name}{0%,${p}%{opacity:1}${n2(p + 0.15)}%,${pc(T - 1.5)}%{opacity:0}${pc(T - 0.5)}%,100%{opacity:1}}.${name}{animation:${name} ${T}s linear infinite}`);
+    if (!names.has(p)) {
+      const n = names.size, gone = pc(T - 1.5), back = pc(T - 0.5);
+      names.set(p, n);
+      c.css.push(
+        `@keyframes e${n}{0%,${p}%{opacity:1}${n2(p + 0.15)}%,${gone}%{opacity:0}${back}%,100%{opacity:1}}.e${n}{animation:e${n} ${T}s linear infinite}` +
+        `@keyframes g${n}{0%,${p}%{opacity:0}${n2(p + 0.1)}%,${gone}%{opacity:1}${n2(gone + 1)}%,100%{opacity:0}}.g${n}{opacity:0;animation:g${n} ${T}s linear infinite}`,
+      );
     }
-    return { cls: eatNames.get(p), at: n2(time) };
+    return { cls: `e${names.get(p)}`, gate: `g${names.get(p)}`, at: n2(time) };
   };
 
   const bg = c.t.bg;
   const sizes = [15, 15, 15, 14, 14, 13, 12, 11, 9, 7, 5];
-  const out = [`<clipPath id="cal"><rect x="10" y="${y0 - 48}" width="904" height="${7 * pitch + 70}"/></clipPath><g clip-path="url(#cal)">`];
+  const out = [`<clipPath id="cal"><rect x="11" y="${y0 - 30}" width="915" height="${7 * pitch + 52}"/></clipPath><g clip-path="url(#cal)">`];
   // Tail first so the head is painted on top.
   for (let k = sizes.length - 1; k >= 0; k--) {
     const sz = sizes[k];
@@ -574,9 +575,8 @@ function dragon(c, { x0, y0, pitch, cell, filled }) {
       `</g></g></g>`,
     );
   }
-  // Head, drawn facing right; the .df wrapper mirrors it on right-to-left rows.
+  // Head, drawn facing right; the .df wrapper turns it along the path.
   follow('kh', 0);
-  for (const ch of 'zZ') c.chars.m.add(ch);
   out.push(
     `<g class="kh"><g class="df"><g transform="scale(1.35)">` +
     `<path d="M-5 -8-13 -17-9 -17-1 -9Z" class="tx"/><path d="M-9 -6-17 -11-14 -12-6 -7Z" class="tx"/>` +
@@ -587,10 +587,7 @@ function dragon(c, { x0, y0, pitch, cell, filled }) {
     `<rect x="-1" y="-5.5" width="4" height="4" rx="1" fill="${bg}"/><rect x="12" y="-3.5" width="2" height="2" fill="${bg}"/>` +
     `<path d="M15 -2q7 -7 11 -1" fill="none" stroke="${c.t.ramp[3]}" stroke-width="1.4" stroke-linecap="round"/>` +
     `<path d="M14 1q8 0 10 6" fill="none" stroke="${c.t.ramp[3]}" stroke-width="1.4" stroke-linecap="round"/>` +
-    `</g></g>` +
-    // Nap marker: floats above the head only while the dragon is resting.
-    `<g class="dz"><g class="db"><text x="-6" y="-19" font-size="10" class="m ac">z</text><text x="3" y="-26" font-size="13" class="m ac">z</text><text x="13" y="-34" font-size="16" class="m hi">Z</text></g></g>` +
-    `</g></g>`,
+    `</g></g></g></g>`,
   );
   return { svg: out.join(''), eat };
 }
@@ -602,11 +599,12 @@ async function streak(theme) {
     `${fmt(data.calendar.total)} contributions in the last year, current streak ${current} days, longest streak ${best.len} days`);
   c.title('A year of contributions', data.sample ? 'Sample data' : '');
 
-  const pitch = 16, x0 = 40, y0 = 126, cell = 12;
+  const pitch = 16, x0 = 46, y0 = 126, cell = 12;
   const dayRow = (d) => new Date(d.date + 'T00:00:00Z').getUTCDay();
   const filled = [];
   weeks.forEach((week, w) => week.forEach((d) => { if (d.level > 0) filled.push({ col: w, row: dayRow(d) }); }));
-  const dr = dragon(c, { x0, y0, pitch, cell, filled });
+  const floorY = y0 + 7 * pitch + 1;
+  const dr = dragon(c, { x0, y0, pitch, cell, filled, floorY });
 
   let lastMonth = -1, lastLabelX = -100;
   const outlines = [], crumbs = [];
@@ -626,8 +624,12 @@ async function streak(theme) {
         const bite = dr.eat(w, row);
         c.rect(x, y, cell, cell, { rx: 1.5, cls: `f${d.level}${bite ? ` ${bite.cls}` : ''}` });
         if (bite) {
-          crumbs.push(`<rect x="${n2(x + 2)}" y="${n2(y + 5)}" width="3.5" height="3.5" rx="0.8" class="f${d.level} ca" style="animation-delay:${bite.at}s"/>`);
-          crumbs.push(`<rect x="${n2(x + 7)}" y="${n2(y + 3)}" width="3" height="3" rx="0.8" class="f${Math.min(4, d.level + 1)} cb" style="animation-delay:${n2(bite.at + 0.08)}s"/>`);
+          // Two crumbs per square; the small offsets keep the pile from looking ruled.
+          const j = (w * 7 + row * 3) % 5;
+          crumbs.push(
+            `<g class="${bite.gate}"><rect x="${n2(x + j)}" y="${n2(y + 5)}" width="4" height="4" rx="0.8" class="f${Math.max(2, d.level)} fa${row}" style="animation-delay:${bite.at}s"/>` +
+            `<rect x="${n2(x + 8 - j)}" y="${n2(y + 5 - (j % 3))}" width="3" height="3" rx="0.8" class="f${Math.min(4, d.level + 1)} fb${row}" style="animation-delay:${n2(bite.at + 0.1)}s"/></g>`,
+          );
         }
       }
       if (best.len && d.date >= best.start && d.date <= best.end) {
@@ -638,14 +640,14 @@ async function streak(theme) {
   c.add(outlines.join(''));
   c.add(crumbs.join(''));
   c.add(dr.svg);
-  const ly = y0 + 7 * pitch + 26;
+  const ly = y0 + 7 * pitch + 32;
   c.text(x0, ly, 'less', { size: 11.5, cls: 'mu', ls: 0.5 });
   for (let i = 0; i < 5; i++) c.rect(x0 + 40 + i * pitch, ly - 10, 12, 12, { rx: 1.5, cls: `f${i}` });
   c.text(x0 + 40 + 5 * pitch + 6, ly, 'more', { size: 11.5, cls: 'mu', ls: 0.5 });
   c.add(`<rect x="${x0 + 210}" y="${ly - 12}" width="16" height="16" rx="2.5" fill="none" stroke="${c.t.text}" stroke-width="1"/>`);
   c.text(x0 + 234, ly, 'longest streak', { size: 11.5, cls: 'mu', ls: 0.5 });
 
-  const px = 948;
+  const px = 962;
   c.rect(px - 30, 104, 1, 180, { cls: 'f2' });
   const rows = [
     [fmt(data.calendar.total), 'contributions this year', 'ac'],
