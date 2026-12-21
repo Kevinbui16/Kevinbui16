@@ -1,0 +1,67 @@
+{
+  "username": "Kevinbui16",
+  "shortName": "KEVIN BUI",
+  "role": "Automation & AI Specialist",
+  "company": "H1 Healthcare",
+  "location": "Melbourne, Australia",
+  "about": [
+    { "message": "feat: build automation & AI systems at H1 Healthcare", "date": "Oct 2025" },
+    { "message": "feat: lead an AI engineering project at Chameleon", "date": "Jul 2024" },
+    { "message": "feat: 4x challenge winner, People's Choice at VicHack", "date": "2024" },
+    { "message": "init: Computer Science at Deakin University", "date": "" }
+  ],
+  "stack": [
+    { "name": "Python", "icon": "python" },
+    { "name": "TypeScript", "icon": "typescript" },
+    { "name": "JavaScript", "icon": "javascript" },
+    { "name": "TensorFlow", "icon": "tensorflow" },
+    { "name": "PyTorch", "icon": "pytorch" },
+    { "name": "scikit-learn", "icon": "scikitlearn" },
+    { "name": "OpenCV", "icon": "opencv" },
+    { "name": "Pandas", "icon": "pandas" },
+    { "name": "Azure", "icon": "microsoftazure" },
+    { "name": "Power Automate", "icon": "powerautomate" },
+    { "name": "Salesforce", "icon": "salesforce" },
+    { "name": "Zapier", "icon": "zapier" },
+    { "name": "Twilio", "icon": "twilio" },
+    { "name": "Power BI", "icon": "powerbi" },
+    { "name": "Docker", "icon": "docker" },
+    { "name": "PostgreSQL", "icon": "postgresql" }
+  ],
+  "projects": [
+    {
+      "name": "HandDraw-AI",
+      "url": "https://github.com/Kevinbui16/HandDraw-AI",
+      "description": "Draw in the air. MediaPipe tracks hand landmarks and OpenCV paints the strokes in real time.",
+      "language": "Python",
+      "tags": ["mediapipe", "opencv", "computer vision"]
+    },
+    {
+      "name": "Traffic-Jam-Object-Detection",
+      "url": "https://github.com/Kevinbui16/Traffic-Jam-Object-Detection",
+      "description": "YOLOv5 vehicle detection that flags congestion from speed and density, on images, video and live cameras.",
+      "language": "Python",
+      "tags": ["yolov5", "object detection"]
+    },
+    {
+      "name": "NutriSync",
+      "url": "https://github.com/Kevinbui16/NutriSync",
+      "description": "People's Choice Award at VicHack 2024, built for the data science stream.",
+      "language": "",
+      "tags": ["hackathon", "data science"]
+    },
+    {
+      "name": "AdventureWorks-Data-Analysis",
+      "url": "https://github.com/Kevinbui16/AdventureWorks-Data-Analysis",
+      "description": "Interactive Power BI dashboards on AdventureWorks revenue, profit, products and customers.",
+      "language": "Power BI",
+      "tags": ["power bi", "sql", "dax"]
+    }
+  ],
+  "links": {
+    "instagram": "https://www.instagram.com/bkhooinguyeen/",
+    "github": "https://github.com/Kevinbui16",
+    "linkedin": "https://www.linkedin.com/in/khoi-nguyen-bui/",
+    "email": "khoinguyenbui2004@gmail.com"
+  }
+}
