@@ -248,7 +248,9 @@ function pixelWord(word) {
 // ----------------------------------------------------------------- avatar --
 // 40x40 brightness levels (0 dark … 4 bright) from profile/avatar.jpg.
 async function avatarLevels() {
-  const file = ['avatar.jpg', 'avatar.jpeg', 'avatar.png'].map((f) => path.join(DIR, f)).find(existsSync);
+  // profile/emblem.png (artwork, light on black) wins over a photo if both exist.
+  const emblem = path.join(DIR, 'emblem.png');
+  const file = [emblem, ...['avatar.jpg', 'avatar.jpeg', 'avatar.png'].map((f) => path.join(DIR, f))].find(existsSync);
   const N = 40;
   if (!file) {
     // No photo yet: a simple head-and-shoulders silhouette.
@@ -263,8 +265,12 @@ async function avatarLevels() {
   }
   const raw = await sharp(file).rotate().resize(N, N, { fit: 'cover', position: 'attention' })
     .greyscale().normalise().raw().toBuffer();
-  return Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) =>
+  const levels = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) =>
     Math.min(4, Math.floor((raw[y * N + x] / 256) ** 0.9 * 5))));
+  // Artwork keeps its shades in light mode (the figure goes deep bronze on ivory);
+  // only photos are inverted.
+  levels.placeholder = file === emblem;
+  return levels;
 }
 
 // ------------------------------------------------------------------ cards --
