@@ -452,6 +452,76 @@ function streaks() {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDate = (iso) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;
 
+// A pixel dragon that snakes through the calendar row by row and eats the
+// squares; each eaten square grows back a little later. Returns SVG + CSS.
+function dragon(c, { x0, y0, pitch, cols, cell }) {
+  const T = 56; // seconds for one full pass
+  const pad = 170; // run-off outside the grid, hidden by the clip
+  const xL = x0 - pad, xR = x0 + cols * pitch + pad, H = xR - xL;
+  const rowY = (r) => y0 + r * pitch + cell / 2;
+  const total = 7 * H + 6 * pitch;
+  const pct = (d) => n2((d / total) * 100);
+
+  // Waypoints: left to right on even rows, right to left on odd ones.
+  let d = 0;
+  const move = [], face = [];
+  for (let r = 0; r < 7; r++) {
+    const ltr = r % 2 === 0;
+    move.push(`${pct(d)}%{transform:translate(${ltr ? xL : xR}px,${rowY(r)}px)}`);
+    face.push(`${pct(d)}%{transform:scaleX(${ltr ? 1 : -1})}`);
+    d += H;
+    move.push(`${pct(d)}%{transform:translate(${ltr ? xR : xL}px,${rowY(r)}px)}`);
+    d += pitch;
+  }
+  c.css.push(
+    `@keyframes dmove{${move.join('')}}@keyframes dface{${face.join('')}100%{transform:scaleX(1)}}` +
+    `@keyframes dwig{from{transform:translateY(-2.2px)}to{transform:translateY(2.2px)}}` +
+    `@keyframes djaw{0%,49%{transform:translateY(0)}50%,100%{transform:translateY(2.5px)}}` +
+    `@keyframes eat{0%{opacity:1}0.25%,24%{opacity:0}31%,100%{opacity:1}}` +
+    `.dm{animation:dmove ${T}s linear infinite backwards}.df{animation:dface ${T}s steps(1,end) infinite}` +
+    `.dw{animation:dwig .62s ease-in-out infinite alternate}.dj{animation:djaw .34s linear infinite}` +
+    `.eat{animation:eat ${T}s linear infinite}`,
+  );
+
+  const speed = total / T;
+  // When the dragon's mouth reaches a square, in seconds from the start of a pass.
+  const eatAt = (col, row) => {
+    const xc = x0 + col * pitch + cell / 2;
+    const along = row % 2 === 0 ? xc - xL : xR - xc;
+    return n2(Math.max(0, (row * (H + pitch) + along - 18) / speed));
+  };
+
+  const bg = c.t.bg;
+  const sizes = [15, 15, 15, 14, 14, 13, 12, 11, 9, 7, 5];
+  const out = [`<clipPath id="cal"><rect x="${x0 - 3}" y="${y0 - 22}" width="${cols * pitch + 2}" height="${7 * pitch + 32}"/></clipPath><g clip-path="url(#cal)">`];
+  // Tail first so the head is painted on top.
+  for (let k = sizes.length - 1; k >= 0; k--) {
+    const sz = sizes[k], lag = n2(((k + 1) * 16.5 + 6) / speed);
+    const legs = k === 1 || k === 6 ? `<rect x="-5" y="${n2(sz / 2 - 1)}" width="3.5" height="5" class="f2"/><rect x="2" y="${n2(sz / 2 - 1)}" width="3.5" height="5" class="f2"/>` : '';
+    const tip = k === sizes.length - 1 ? `<path d="M0 -6 5 0 0 6 -5 0Z" class="f4"/>` : '';
+    out.push(
+      `<g class="dm" style="animation-delay:${lag}s"><g class="dw" style="animation-delay:-${n2(k * 0.13)}s"><g transform="scale(1.35)">${legs}` +
+      (tip || `<rect x="${n2(-sz / 2)}" y="${n2(-sz / 2)}" width="${sz}" height="${sz}" rx="2.5" class="${k % 2 ? 'f3' : 'f4'}" stroke="${bg}" stroke-width="1.2"/>` +
+        `<rect x="-2" y="${n2(-sz / 2 - 3)}" width="4" height="4" rx="1" class="f2"/>`) +
+      `</g></g></g>`,
+    );
+  }
+  // Head, drawn facing right; the .df wrapper mirrors it on right-to-left rows.
+  out.push(
+    `<g class="dm"><g class="df"><g transform="scale(1.35)">` +
+    `<path d="M-5 -8-13 -17-9 -17-1 -9Z" class="tx"/><path d="M-9 -6-17 -11-14 -12-6 -7Z" class="tx"/>` +
+    `<rect x="-11" y="-3" width="4" height="4" rx="1" class="f2"/><rect x="-11" y="3" width="4" height="4" rx="1" class="f2"/>` +
+    `<rect x="-9" y="-9" width="17" height="17" rx="3.5" class="f4" stroke="${bg}" stroke-width="1.2"/>` +
+    `<rect x="4" y="-5" width="12" height="7.5" rx="2" class="f4"/>` +
+    `<g class="dj"><rect x="4" y="3.5" width="11" height="4" rx="1.5" class="f3"/></g>` +
+    `<rect x="-1" y="-5.5" width="4" height="4" rx="1" fill="${bg}"/><rect x="12" y="-3.5" width="2" height="2" fill="${bg}"/>` +
+    `<path d="M15 -2q7 -7 11 -1" fill="none" stroke="${c.t.ramp[3]}" stroke-width="1.4" stroke-linecap="round"/>` +
+    `<path d="M14 1q8 0 10 6" fill="none" stroke="${c.t.ramp[3]}" stroke-width="1.4" stroke-linecap="round"/>` +
+    `</g></g></g></g>`,
+  );
+  return { svg: out.join(''), eatAt };
+}
+
 async function streak(theme) {
   const { best, current } = streaks();
   const weeks = data.calendar.weeks.slice(-53);
@@ -459,10 +529,10 @@ async function streak(theme) {
     `${fmt(data.calendar.total)} contributions in the last year, current streak ${current} days, longest streak ${best.len} days`);
   c.title('A year of contributions', data.sample ? 'Sample data' : '');
 
-  const st = c.stagger('q', 30, { dur: 14, to: 34 });
-  const glow = c.stagger('g', 12, { dur: 14, from: 40, to: 62 });
-  const pitch = 16, x0 = 40, y0 = 126;
-  let lastMonth = -1, lastLabelX = -100, streakIdx = 0;
+  const pitch = 16, x0 = 40, y0 = 126, cell = 12;
+  const dr = dragon(c, { x0, y0, pitch, cols: weeks.length, cell });
+  let lastMonth = -1, lastLabelX = -100;
+  const outlines = [];
   weeks.forEach((week, w) => {
     const month = +week[0].date.slice(5, 7) - 1;
     const x = x0 + w * pitch;
@@ -474,12 +544,17 @@ async function streak(theme) {
     for (const d of week) {
       const row = new Date(d.date + 'T00:00:00Z').getUTCDay();
       const y = y0 + row * pitch;
-      c.rect(x, y, 12, 12, { rx: 1.5, cls: `f${d.level} ${st(w / Math.max(1, weeks.length - 1))}` });
+      c.rect(x, y, cell, cell, { rx: 1.5, cls: 'f0' });
+      if (d.level > 0) {
+        c.add(`<rect x="${n2(x)}" y="${n2(y)}" width="${cell}" height="${cell}" rx="1.5" class="f${d.level} eat" style="animation-delay:${dr.eatAt(w, row)}s"/>`);
+      }
       if (best.len && d.date >= best.start && d.date <= best.end) {
-        c.add(`<rect x="${n2(x - 2)}" y="${n2(y - 2)}" width="16" height="16" rx="2.5" fill="none" stroke="${c.t.text}" stroke-width="1" class="${glow(streakIdx++ / Math.max(1, best.len - 1))}"/>`);
+        outlines.push(`<rect x="${n2(x - 2)}" y="${n2(y - 2)}" width="16" height="16" rx="2.5" fill="none" stroke="${c.t.text}" stroke-width="1"/>`);
       }
     }
   });
+  c.add(outlines.join(''));
+  c.add(dr.svg);
   const ly = y0 + 7 * pitch + 26;
   c.text(x0, ly, 'less', { size: 11.5, cls: 'mu', ls: 0.5 });
   for (let i = 0; i < 5; i++) c.rect(x0 + 40 + i * pitch, ly - 10, 12, 12, { rx: 1.5, cls: `f${i}` });
