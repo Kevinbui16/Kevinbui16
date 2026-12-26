@@ -11,7 +11,7 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="profile/cards/languages-dark.svg"><img src="profile/cards/languages-light.svg" width="49%" alt="Languages: HTML 65.5%, Jupyter Notebook 24.6%, Python 8.7%, JavaScript 0.6%, Other 0.6%"></picture>
 </p>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="profile/cards/streak-dark.svg"><img src="profile/cards/streak-light.svg" width="100%" alt="3,114 contributions in the last year, current streak 4 days, longest streak 20 days"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="profile/cards/streak-dark.svg"><img src="profile/cards/streak-light.svg" width="100%" alt="3,114 contributions in the last year, current streak 0 days, longest streak 20 days"></picture>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="profile/cards/projects-dark.svg"><img src="profile/cards/projects-light.svg" width="100%" alt="Selected work"></picture>
 
